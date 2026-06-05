@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "fetch:python": "node scripts/fetch-python.mjs",
     "fetch:uv": "node scripts/fetch-uv.mjs",
-    "rebuild": "electron-rebuild -f -w node-pty",
+    "rebuild": "node scripts/rebuild.mjs",
     "postinstall": "node scripts/postinstall.mjs",
     "dist": "npm run build && electron-builder"
   },

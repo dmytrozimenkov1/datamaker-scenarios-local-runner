@@ -30,7 +30,31 @@ export const Channels = {
   ptyKill: 'pty:kill',
   ptyData: 'pty:data',     // main -> renderer (event)
   ptyExit: 'pty:exit',     // main -> renderer (event)
+
+  // File explorer (project tree + file ops)
+  fsTree: 'fs:tree',
+  fsCreateFile: 'fs:createFile',
+  fsCreateDir: 'fs:createDir',
+  fsRename: 'fs:rename',
+  fsDelete: 'fs:delete',
+  fsChanged: 'fs:changed',   // main -> renderer (event)
 } as const;
+
+export interface FileNode {
+  name: string;
+  /** Absolute path. */
+  path: string;
+  type: 'file' | 'dir';
+  /** Present for directories; sorted dirs-first then alphabetically. */
+  children?: FileNode[];
+}
+
+export interface FsOpResult {
+  ok: boolean;
+  /** Absolute path of the created/renamed target, when applicable. */
+  path?: string;
+  error?: string;
+}
 
 export interface FileResult {
   /** Absolute path of the file, or null if the user cancelled a dialog. */

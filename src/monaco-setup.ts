@@ -1,8 +1,6 @@
-// Force @monaco-editor/react to use the locally bundled monaco-editor instead
-// of its default CDN loader. Required for the offline/air-gapped target and to
-// satisfy the renderer Content-Security-Policy (script-src 'self').
-import * as monaco from 'monaco-editor';
-import { loader } from '@monaco-editor/react';
+// Configure the locally bundled monaco-editor so the app works fully offline
+// and within the renderer Content-Security-Policy (script-src 'self'). We drive
+// Monaco directly (see CodeEditor.tsx) rather than via the CDN loader.
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 
 // Python uses a Monarch tokenizer (no dedicated language worker), so the base
@@ -12,5 +10,3 @@ import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
     return new EditorWorker();
   },
 };
-
-loader.config({ monaco });

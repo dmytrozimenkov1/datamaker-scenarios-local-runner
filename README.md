@@ -5,126 +5,203 @@ running Datamaker scenarios. Python runs entirely on the client machine using a
 **bundled, self-contained runtime** ([python-build-standalone]). No Docker, no
 WSL, no system Python required.
 
-> Status: **Milestones 1–5 scaffolded** (app shell, editor, runtime bootstrap,
-> terminal, run + output). Milestone 6 (packaging) is wired but not yet
-> exercised. See [Verifying](#verifying-each-milestone).
-
 [python-build-standalone]: https://github.com/astral-sh/python-build-standalone
+
+---
+
+## Handoff status (read this first)
+
+This section is the source of truth for anyone (human or agent) picking up the
+work.
+
+**Branches**
+- `main` — working v1: app shell, Monaco editor, runtime bootstrap, embedded
+  terminal, run + live output (Milestones 1–5).
+- `dev` — current working branch. Adds IDE features on top of v1: **file
+  explorer**, **editor tabs (drag-to-reorder)**, and **same-file
+  go-to-definition** (Cmd/Ctrl+click).
+
+**What works end-to-end (verified on macOS arm64, Node 26):**
+- First-run bootstrap creates a venv from the bundled CPython 3.12 runtime and
+  installs the Datamaker SDK.
+- Editor with tabs, dirty tracking, multi-file models (undo/cursor preserved per
+  file), Cmd+click go-to-definition within a file.
+- File explorer: tree, open on click, New File/Folder, Rename (inline), Delete,
+  live refresh via a filesystem watcher.
+- Embedded terminal (xterm + node-pty) running inside the venv.
+- Run button / Cmd+Enter: save → run with venv interpreter → stream
+  stdout/stderr → Output panel with status + exit code; Stop works.
+
+**Not done yet**
+- **Milestone 6 — packaging** (electron-builder). Config is wired
+  (`electron-builder.yml`) but never exercised. Next planned step.
+- **Offline wheels**: `resources/vendor/` is empty, so the SDK installs from
+  GitHub (online). For the air-gapped enterprise target, vendor wheels (see
+  `resources/vendor/README.md`).
+- Cross-file / accurate go-to-definition (would need a Python language server).
+
+**Verify after any change**
+```bash
+npm run typecheck            # tsc over renderer + main/preload/scripts
+npm run dev                  # launch (Vite + Electron, hot-reloads)
+```
+
+---
+
+## The Datamaker SDK — important facts
+
+The SDK is **`datamaker-py`** (<https://github.com/automators-com/datamaker-py>),
+import name **`datamaker`**, requires **Python ≥ 3.11**. Key gotcha: **it is NOT
+on PyPI** (the public PyPI `datamaker` is an unrelated CSV generator), so
+`pip install datamaker-py` fails with "No matching distribution".
+
+Install paths the app uses (see `electron/python/bootstrap.ts` +
+`shared/datamaker.config.ts`):
+1. **Offline-first** — `pip install --no-index --find-links resources/vendor
+   datamaker-py` if wheels are vendored.
+2. **Online fallback** — `pip install
+   git+https://github.com/automators-com/datamaker-py.git` (needs network + git;
+   proxy-aware). This is what currently runs in dev.
+
+Runtime deps of the SDK: `python-dotenv`, `requests`, `ruff`, `tool`.
+
+---
+
+## Gotchas already solved (don't re-discover these)
+
+- **Runtime fetch** (`scripts/fetch-python.mjs`): resolves the CPython URL from
+  **uv's manifest** on `raw.githubusercontent.com`, NOT the GitHub releases API.
+  Reason: `api.github.com` returns huge JSON that gets **truncated** on some
+  corporate networks ("Unterminated string in JSON"). It targets **3.12** by
+  default (the SDK needs ≥3.11; a naive "latest" pick landed on 3.10). Pinned
+  release URLs are a fallback. Override with `--py 3.13` / `--target win-x64`.
+- **Stale venv self-heal** (`bootstrap.ts`): if an existing venv's Python is
+  < 3.11 it is deleted and rebuilt. Also single-flighted to avoid React
+  StrictMode double-runs racing two installs (caused `File exists: venv`).
+- **Native rebuild on Node ≥ 24/26** (`scripts/rebuild.mjs`): the
+  `electron-rebuild` CLI crashes (`require is not defined in ES module scope`
+  via yargs). We call `@electron/rebuild`'s **programmatic API** instead.
+  `npm run rebuild` and `postinstall` both use it.
+- **Terminal `posix_spawnp failed`**: usually node-pty not rebuilt for Electron
+  (`npm run rebuild`) or a bad shell path. Shell selection in
+  `electron/python/shell.ts` now verifies the binary exists (zsh→bash→sh).
+
+---
 
 ## Architecture
 
 ```
-electron/        Main process: window, IPC, python/venv/pty management
-  paths.ts         Cross-platform path resolution (dev vs packaged, win vs *nix)
-  proc.ts          Streaming child-process helper + venv-aware env
-  workspace.ts     Per-user workspace bootstrap (main.py, requirements.txt)
-  ipc.ts           Typed IPC handlers
+electron/                 Main process
+  main.ts                   window, secure webPreferences, dev/prod load
+  ipc.ts                    all IPC handlers + workspace fs.watch -> fs:changed
+  paths.ts                  cross-platform path resolution (dev vs packaged)
+  proc.ts                   streaming child-process helper + venv-aware env
+  workspace.ts              per-user workspace bootstrap (main.py, requirements)
+  fs-explorer.ts            tree build + create/rename/delete (path-guarded)
   python/
-    bootstrap.ts   First-run venv + offline-first SDK install + verify
-    runner.ts      Run a script, stream stdout/stderr live, stop
-    pty.ts         Embedded terminal backed by node-pty
-    shell.ts       Per-platform shell selection
-preload/         Typed contextBridge bridge over IPC (no Node in renderer)
-shared/          IPC channel + payload types shared by main & preload
-src/             React renderer (Monaco editor, xterm terminal, output panel)
-scripts/         Build-time runtime/uv fetchers, native rebuild
+    bootstrap.ts            venv + offline-first SDK install + verify (idempotent)
+    runner.ts               run a script, stream stdout/stderr, stop
+    pty.ts                  embedded terminal (node-pty), venv on PATH
+    shell.ts                per-platform shell selection (existence-checked)
+preload/preload.ts        typed contextBridge API (window.api.*)
+shared/
+  ipc.ts                    IPC channel names + payload types (shared M<->R)
+  datamaker.config.ts       SDK package/import name + online install source
+src/                      React renderer
+  App.tsx                   state hub: open files, tabs, run, layout
+  components/
+    Toolbar.tsx             New/Open/Save/Run/Stop
+    CodeEditor.tsx          raw Monaco, one model per file, go-to-def, shortcuts
+    Tabs.tsx                editor tabs (select/close/drag-reorder)
+    FileTree.tsx            explorer tree + context menu + inline rename
+    OutputPane.tsx          stdout/stderr + status + exit code
+    TerminalPane.tsx        xterm.js wired to the PTY
+    BootstrapModal.tsx      first-run setup progress UI
+  python-definitions.ts     Monaco definition provider (same-file heuristic)
+  monaco-setup.ts           Monaco worker env (bundled, offline/CSP-safe)
+scripts/
+  fetch-python.mjs          download the bundled runtime (uv manifest + pins)
+  fetch-uv.mjs              optional: download the uv binary
+  rebuild.mjs               rebuild node-pty for Electron (API, not CLI)
+  postinstall.mjs           runs rebuild.mjs after npm install (non-fatal)
 resources/
-  python/          Bundled runtime (fetched, git-ignored)
-  vendor/          Datamaker SDK + deps as .whl (offline-first)
-  bin/             Optional uv binary (fetched, git-ignored)
+  python/                   bundled runtime (fetched, git-ignored)
+  vendor/                   Datamaker SDK + deps as .whl (offline; empty for now)
+  bin/                      optional uv binary (fetched, git-ignored)
 ```
 
-At runtime the app creates a per-user workspace under Electron `userData`:
-
+Per-user workspace (created under Electron `userData`):
 ```
-<userData>/workspace/
-├── main.py            # default: print("Hello World")
+<userData>/workspace/        # macOS: ~/Library/Application Support/datamaker-local-runner/workspace
+├── main.py                  # default: print("Hello World")
 ├── requirements.txt
-└── venv/              # auto-created on first launch
+└── venv/                    # auto-created on first launch (CPython 3.12)
 ```
 
 ### Key decisions
+- Bundled runtime, not the python.org "embeddable" zip (that one has broken
+  venv/pip). Interpreter path resolved at runtime (dev vs packaged, `python.exe`
+  vs `bin/python3`).
+- Electron security: `contextIsolation: true`, `nodeIntegration: false`,
+  `sandbox: true`. Renderer touches files/Python/PTY only via the preload
+  bridge. No Node APIs in React.
+- Streaming, not buffering: script output streams via `spawn`.
+- Monaco is driven directly (`monaco.editor.create`), using the locally bundled
+  `monaco-editor` (no CDN) for offline + CSP compliance. (`@monaco-editor/react`
+  is no longer used and can be removed from package.json.
+  `src/components/EditorPane.tsx` is a leftover empty stub — safe to delete.)
 
-- **Bundled runtime**, not the python.org "embeddable" zip (that one has broken
-  `venv`/`pip`). The interpreter path is resolved at runtime relative to the
-  app's resources, handling dev vs. packaged and `python.exe` vs `bin/python3`.
-- **Offline-first install**: on first run the venv is built and the SDK is
-  installed from local wheels (`pip install --no-index --find-links vendor …`),
-  falling back to an online install (proxy-aware) only if wheels are missing.
-- **Electron security**: `contextIsolation: true`, `nodeIntegration: false`,
-  `sandbox: true`. The renderer touches files / Python / the PTY only through
-  the typed preload bridge.
-- **Streaming, not buffering**: script `stdout`/`stderr` stream to the output
-  panel in real time via `spawn` — never buffered until exit.
+---
 
 ## Getting started (development)
 
-Prerequisites: Node 18+ and platform build tools for native modules (node-pty).
+Prereqs: Node 18+ (works on 26) and Xcode Command Line Tools / build tools for
+node-pty.
 
 ```bash
-npm install                      # installs deps; postinstall rebuilds node-pty
-npm run fetch:python             # download the runtime for THIS machine
-npm run fetch:uv                 # optional but recommended (fast installs)
-npm run dev                      # launch the app (Vite + Electron)
+npm install                  # postinstall rebuilds node-pty for Electron
+npm run fetch:python         # download CPython 3.12 for THIS machine
+npm run fetch:uv             # optional but recommended (fast installs)
+npm run rebuild              # if the terminal errors with posix_spawnp / ABI
+npm run dev                  # launch
 ```
 
-Cross-target runtime fetch (e.g. develop on macOS, package for Windows):
-
+Cross-target runtime (dev on macOS, package for Windows):
 ```bash
 node scripts/fetch-python.mjs --target win-x64
 node scripts/fetch-uv.mjs     --target win-x64
 ```
 
-Populate `resources/vendor/` with the Datamaker SDK wheels — see
-`resources/vendor/README.md`. The package/import names live in
-`shared/datamaker.config.ts` (defaults: `datamaker-py` / `datamaker`).
+The SDK package/import names and the online install source live in
+`shared/datamaker.config.ts`.
 
-## Verifying each milestone
+---
 
-**Static checks (no GUI needed):**
+## Feature notes for contributors
 
-```bash
-npm run typecheck     # tsc over renderer + main/preload/scripts
-npm run build         # typecheck + Vite build of renderer & electron bundles
-```
-
-**M1 — App shell:** `npm run dev` opens a window with a top toolbar
-(New/Open/Save/Run), a Monaco editor filling the top, and a bottom dock with
-**Output** and **Terminal** tabs.
-
-**M2 — Editor:** New seeds `print("Hello World")`; Open/Save work via native
-dialogs; the title shows a dirty dot (●) until saved; Run auto-saves first.
-
-**M3 — Bootstrap:** On first launch a setup modal creates `venv/`, installs the
-SDK from vendored wheels (or online fallback), then verifies
-`python -c "import datamaker"`. It's idempotent — relaunch skips setup if the
-venv already imports the SDK cleanly.
-
-**M4 — Terminal:** The Terminal tab opens a shell **inside the venv**; `python`
-and `pip` resolve to the venv. `pip install <pkg>` and
-`pip install -r requirements.txt` land in the workspace venv only, never
-globally.
-
-**M5 — Run + Output:** Run (or Ctrl/Cmd+Enter) saves → executes with the venv
-interpreter → streams stdout/stderr live. The Output panel shows stream text,
-exit code, duration, and status (running / done / failed / stopped). Stop
-terminates a running process.
+- **Tabs/editor**: each open file is keyed by its disk path (or `untitled:N`).
+  `App.tsx` keeps current/last-saved text in refs (`contents`, `saved`) to avoid
+  re-rendering on every keystroke; `dirty` flips drive tab dots. `CodeEditor`
+  reconciles one Monaco model per key and swaps the active model on tab change.
+- **Go-to-definition** (`python-definitions.ts`): heuristic scan for `def`,
+  `class`, assignments, `for`/`as`/`import` targets in the current file. No
+  scope/flow analysis, no cross-file. Upgrade path: Pyright/pylsp over LSP via
+  `monaco-languageclient`.
+- **Explorer** (`FileTree.tsx` + `electron/fs-explorer.ts`): all ops are
+  constrained to the workspace (`resolveInWorkspace`). A recursive `fs.watch`
+  emits `fs:changed` (debounced) so the tree refreshes live.
 
 ## Acceptance test
-
 ```python
 from datamaker import DataMaker
 dm = DataMaker(base_url="https://your-datamaker-instance/api")
 ```
-
 ```python
-print("Hello from Python")
-# Output panel -> stdout: "Hello from Python", exit code: 0, status: done
+print("Hello from Python")   # Output -> stdout, exit code 0, status done
 ```
 
-## Out of scope
-
+## Out of scope (do not build)
 Datamaker API integration, auth, job polling, remote/cloud execution, scenario
 sync, template/connection download, execution-history sync, multi-user, and a
-package-management UI. Extra dependencies are installed manually via the
-embedded terminal.
+package-management UI. Extra deps are installed manually via the embedded
+terminal.

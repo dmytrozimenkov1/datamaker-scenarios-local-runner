@@ -8,6 +8,8 @@ import {
   type RunData,
   type PtyStartOptions,
   type PtyExit,
+  type FileNode,
+  type FsOpResult,
 } from '../shared/ipc.js';
 
 // Helper to subscribe to a main->renderer event and return an unsubscribe fn.
@@ -29,6 +31,18 @@ const api = {
   },
   workspace: {
     info: (): Promise<WorkspaceInfo> => ipcRenderer.invoke(Channels.workspaceInfo),
+  },
+  fs: {
+    tree: (): Promise<FileNode> => ipcRenderer.invoke(Channels.fsTree),
+    createFile: (dirPath: string, name: string): Promise<FsOpResult> =>
+      ipcRenderer.invoke(Channels.fsCreateFile, dirPath, name),
+    createDir: (dirPath: string, name: string): Promise<FsOpResult> =>
+      ipcRenderer.invoke(Channels.fsCreateDir, dirPath, name),
+    rename: (oldPath: string, newName: string): Promise<FsOpResult> =>
+      ipcRenderer.invoke(Channels.fsRename, oldPath, newName),
+    delete: (target: string): Promise<FsOpResult> =>
+      ipcRenderer.invoke(Channels.fsDelete, target),
+    onChanged: (cb: () => void) => on<void>(Channels.fsChanged, cb),
   },
   bootstrap: {
     status: (): Promise<{ ready: boolean }> => ipcRenderer.invoke(Channels.bootstrapStatus),

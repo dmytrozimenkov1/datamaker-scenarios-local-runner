@@ -1,5 +1,6 @@
 import { ipcMain, dialog, BrowserWindow, app } from 'electron';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { Channels, type FileResult, type PtyStartOptions } from '../shared/ipc.js';
 import { getWorkspaceInfo, ensureWorkspace } from './workspace.js';
@@ -7,6 +8,26 @@ import { bootstrap, isReady } from './python/bootstrap.js';
 import { runScript, stopScript } from './python/runner.js';
 import { startPty, writePty, resizePty, killPty } from './python/pty.js';
 import { workspaceDir, mainFile } from './paths.js';
+import { getTree, createFile, createDir, rename, deletePath } from './fs-explorer.js';
+
+/** Watch the workspace and notify the renderer (debounced) so the tree refreshes. */
+function startWorkspaceWatcher(getWin: () => BrowserWindow | null): void {
+  let timer: NodeJS.Timeout | null = null;
+  const notify = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      const win = getWin();
+      if (win && !win.isDestroyed()) win.webContents.send(Channels.fsChanged);
+    }, 200);
+  };
+  try {
+    // Recursive watch is supported on macOS and Windows. Wrapped in try/catch
+    // so an unsupported platform (some Linux) degrades to manual refresh.
+    fsSync.watch(workspaceDir(), { recursive: true }, notify);
+  } catch {
+    /* no live watch available; renderer can refresh manually */
+  }
+}
 
 export function registerIpc(getWin: () => BrowserWindow | null): void {
   // ---- Files --------------------------------------------------------------
@@ -103,6 +124,24 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
   ipcMain.on(Channels.ptyInput, (_e, data: string) => writePty(data));
   ipcMain.on(Channels.ptyResize, (_e, cols: number, rows: number) => resizePty(cols, rows));
   ipcMain.on(Channels.ptyKill, () => killPty());
+
+  // ---- File explorer ------------------------------------------------------
+  ipcMain.handle(Channels.fsTree, async () => {
+    ensureWorkspace();
+    return getTree();
+  });
+  ipcMain.handle(Channels.fsCreateFile, async (_e, dirPath: string, name: string) =>
+    createFile(dirPath, name)
+  );
+  ipcMain.handle(Channels.fsCreateDir, async (_e, dirPath: string, name: string) =>
+    createDir(dirPath, name)
+  );
+  ipcMain.handle(Channels.fsRename, async (_e, oldPath: string, newName: string) =>
+    rename(oldPath, newName)
+  );
+  ipcMain.handle(Channels.fsDelete, async (_e, target: string) => deletePath(target));
+
+  startWorkspaceWatcher(getWin);
 
   app.on('before-quit', () => killPty());
 }

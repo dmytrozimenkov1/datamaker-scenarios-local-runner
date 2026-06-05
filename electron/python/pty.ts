@@ -1,6 +1,6 @@
 import type { IPty } from 'node-pty';
 import { BrowserWindow } from 'electron';
-import { workspaceDir, venvBinDir, venvExists } from '../paths.js';
+import { workspaceDir, venvBinDir } from '../paths.js';
 import { envWithVenv, PLATFORM_SHELL } from './shell.js';
 import { Channels, type PtyStartOptions, type PtyExit } from '../../shared/ipc.js';
 
@@ -30,13 +30,12 @@ export function startPty(win: BrowserWindow, opts: PtyStartOptions): { ok: boole
   if (term) {
     return { ok: true };
   }
+  const { shell, args } = PLATFORM_SHELL();
   try {
     const pty = loadPty();
-    const { shell, args } = PLATFORM_SHELL();
     // Prepend the venv bin dir even if the venv isn't ready yet; it becomes
     // active automatically once bootstrap creates it.
     const env = envWithVenv(venvBinDir());
-    if (venvExists()) env.VIRTUAL_ENV = env.VIRTUAL_ENV; // explicit, already set
 
     term = pty.spawn(shell, args, {
       name: 'xterm-color',
@@ -53,7 +52,14 @@ export function startPty(win: BrowserWindow, opts: PtyStartOptions): { ok: boole
     });
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    const raw = err instanceof Error ? err.message : String(err);
+    // "posix_spawnp failed" almost always means node-pty's native addon was
+    // not rebuilt for Electron, or the shell path is invalid.
+    const hint = /spawn|posix_spawn|NODE_MODULE_VERSION|dlopen|\.node/i.test(raw)
+      ? ` (shell="${shell}", cwd="${workspaceDir()}"). ` +
+        'If this mentions spawn/NODE_MODULE_VERSION, rebuild the native module: `npm run rebuild`.'
+      : '';
+    return { ok: false, error: raw + hint };
   }
 }
 
