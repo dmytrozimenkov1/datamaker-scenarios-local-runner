@@ -136,7 +136,7 @@ export default function FileTree({ tree, activePath, onOpen, onRenamed, onDelete
             setMenu({ x: e.clientX, y: e.clientY, node });
           }}
         >
-          <span className="tree-twisty">{isDir ? (isOpen ? '▾' : '▸') : ''}</span>
+          <span className="tree-twisty">{isDir ? (isOpen ? '▼' : '▶') : ''}</span>
           <span className={`tree-icon ${isDir ? 'dir' : 'file'}`} />
           {editing ? (
             <input

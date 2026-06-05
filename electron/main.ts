@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerIpc } from './ipc.js';
 import { ensureWorkspace } from './workspace.js';
+import { installAppMenu } from './menu.js';
 
 // In CJS output __dirname exists; this keeps it working if emitted as ESM too.
 const __dirnameSafe =
@@ -50,6 +51,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   ensureWorkspace();
+  installAppMenu();
   registerIpc(() => mainWindow);
   createWindow();
 

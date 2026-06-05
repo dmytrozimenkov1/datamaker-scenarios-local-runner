@@ -6,7 +6,7 @@ import { Channels, type FileResult, type PtyStartOptions } from '../shared/ipc.j
 import { getWorkspaceInfo, ensureWorkspace } from './workspace.js';
 import { bootstrap, isReady } from './python/bootstrap.js';
 import { runScript, stopScript } from './python/runner.js';
-import { startPty, writePty, resizePty, killPty } from './python/pty.js';
+import { startPty, writePty, resizePty, killPty, killAllPtys } from './python/pty.js';
 import { workspaceDir, mainFile } from './paths.js';
 import { getTree, createFile, createDir, rename, deletePath } from './fs-explorer.js';
 
@@ -121,9 +121,11 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     if (!win) return { ok: false, error: 'No window.' };
     return startPty(win, opts);
   });
-  ipcMain.on(Channels.ptyInput, (_e, data: string) => writePty(data));
-  ipcMain.on(Channels.ptyResize, (_e, cols: number, rows: number) => resizePty(cols, rows));
-  ipcMain.on(Channels.ptyKill, () => killPty());
+  ipcMain.on(Channels.ptyInput, (_e, id: string, data: string) => writePty(id, data));
+  ipcMain.on(Channels.ptyResize, (_e, id: string, cols: number, rows: number) =>
+    resizePty(id, cols, rows)
+  );
+  ipcMain.on(Channels.ptyKill, (_e, id: string) => killPty(id));
 
   // ---- File explorer ------------------------------------------------------
   ipcMain.handle(Channels.fsTree, async () => {
@@ -143,5 +145,5 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
 
   startWorkspaceWatcher(getWin);
 
-  app.on('before-quit', () => killPty());
+  app.on('before-quit', () => killAllPtys());
 }

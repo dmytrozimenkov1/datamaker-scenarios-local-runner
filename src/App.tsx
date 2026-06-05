@@ -4,7 +4,7 @@ import CodeEditor, { EditorFile } from './components/CodeEditor';
 import Tabs, { TabItem } from './components/Tabs';
 import FileTree from './components/FileTree';
 import OutputPane, { OutputLine } from './components/OutputPane';
-import TerminalPane from './components/TerminalPane';
+import TerminalDock from './components/terminal/TerminalDock';
 import BootstrapModal from './components/BootstrapModal';
 import type { RunStatus, FileNode } from '../shared/ipc';
 
@@ -298,7 +298,7 @@ export default function App() {
                 <OutputPane lines={output} status={status} />
               </div>
               <div className={`dock-pane ${dock === 'terminal' ? '' : 'hidden'}`}>
-                <TerminalPane active={dock === 'terminal'} />
+                <TerminalDock active={dock === 'terminal'} />
               </div>
             </div>
           </div>

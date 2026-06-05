@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as monaco from 'monaco-editor';
-import { registerPythonDefinition } from '../python-definitions';
+import { registerPythonLanguageFeatures } from '../editor/python-language';
 
 export interface EditorFile {
   /** Stable identity (disk path, or `untitled:N`). */
@@ -19,8 +19,8 @@ interface Props {
   onSave: () => void;
 }
 
-// Definition provider is global per language; register exactly once.
-let definitionRegistered = false;
+// Language providers are global per language; register exactly once.
+let languageRegistered = false;
 
 function uriFor(file: EditorFile): monaco.Uri {
   return file.path
@@ -50,9 +50,9 @@ export default function CodeEditor({ files, activeKey, onContentChange, onRun, o
   // Create the editor once.
   useEffect(() => {
     if (!hostRef.current || editorRef.current) return;
-    if (!definitionRegistered) {
-      registerPythonDefinition(monaco);
-      definitionRegistered = true;
+    if (!languageRegistered) {
+      registerPythonLanguageFeatures(monaco);
+      languageRegistered = true;
     }
     const editor = monaco.editor.create(hostRef.current, {
       theme: 'vs-dark',
@@ -64,6 +64,12 @@ export default function CodeEditor({ files, activeKey, onContentChange, onRun, o
       renderWhitespace: 'selection',
       // Defaults already map Cmd/Ctrl+click -> Go to Definition (and
       // Alt/Option+click -> add cursor), which is exactly what we want.
+      // IntelliSense-style suggestions as you type:
+      quickSuggestions: { other: true, comments: false, strings: false },
+      suggestOnTriggerCharacters: true,
+      tabCompletion: 'on',
+      wordBasedSuggestions: 'off', // our provider already includes file symbols
+      suggestSelection: 'first',
     });
     editorRef.current = editor;
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => onRunRef.current());

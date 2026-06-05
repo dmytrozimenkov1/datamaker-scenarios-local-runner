@@ -7,6 +7,7 @@ import {
   type RunStatus,
   type RunData,
   type PtyStartOptions,
+  type PtyData,
   type PtyExit,
   type FileNode,
   type FsOpResult,
@@ -59,10 +60,11 @@ const api = {
   terminal: {
     start: (opts: PtyStartOptions): Promise<{ ok: boolean; error?: string }> =>
       ipcRenderer.invoke(Channels.ptyStart, opts),
-    write: (data: string): void => ipcRenderer.send(Channels.ptyInput, data),
-    resize: (cols: number, rows: number): void => ipcRenderer.send(Channels.ptyResize, cols, rows),
-    kill: (): void => ipcRenderer.send(Channels.ptyKill),
-    onData: (cb: (data: string) => void) => on<string>(Channels.ptyData, cb),
+    write: (id: string, data: string): void => ipcRenderer.send(Channels.ptyInput, id, data),
+    resize: (id: string, cols: number, rows: number): void =>
+      ipcRenderer.send(Channels.ptyResize, id, cols, rows),
+    kill: (id: string): void => ipcRenderer.send(Channels.ptyKill, id),
+    onData: (cb: (d: PtyData) => void) => on<PtyData>(Channels.ptyData, cb),
     onExit: (cb: (e: PtyExit) => void) => on<PtyExit>(Channels.ptyExit, cb),
   },
 };

@@ -113,10 +113,18 @@ export interface RunData {
 }
 
 export interface PtyStartOptions {
+  /** Caller-assigned session id (supports multiple concurrent terminals). */
+  id: string;
   cols: number;
   rows: number;
 }
 
+export interface PtyData {
+  id: string;
+  data: string;
+}
+
 export interface PtyExit {
+  id: string;
   exitCode: number;
 }

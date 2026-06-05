@@ -18,8 +18,10 @@ work.
 - `main` — working v1: app shell, Monaco editor, runtime bootstrap, embedded
   terminal, run + live output (Milestones 1–5).
 - `dev` — current working branch. Adds IDE features on top of v1: **file
-  explorer**, **editor tabs (drag-to-reorder)**, and **same-file
-  go-to-definition** (Cmd/Ctrl+click).
+  explorer** (with file ops), **editor tabs** (drag-to-reorder), **same-file
+  go-to-definition** (Cmd/Ctrl+click), **autocomplete** (keywords/builtins +
+  same-file symbols), **multiple terminals** (add/close/switch), and a native
+  **application menu** (restores clipboard shortcuts in inputs).
 
 **What works end-to-end (verified on macOS arm64, Node 26):**
 - First-run bootstrap creates a venv from the bundled CPython 3.12 runtime and
@@ -93,6 +95,7 @@ Runtime deps of the SDK: `python-dotenv`, `requests`, `ruff`, `tool`.
 ```
 electron/                 Main process
   main.ts                   window, secure webPreferences, dev/prod load
+  menu.ts                   application menu (Edit roles -> clipboard works)
   ipc.ts                    all IPC handlers + workspace fs.watch -> fs:changed
   paths.ts                  cross-platform path resolution (dev vs packaged)
   proc.ts                   streaming child-process helper + venv-aware env
@@ -101,7 +104,7 @@ electron/                 Main process
   python/
     bootstrap.ts            venv + offline-first SDK install + verify (idempotent)
     runner.ts               run a script, stream stdout/stderr, stop
-    pty.ts                  embedded terminal (node-pty), venv on PATH
+    pty.ts                  multi-session terminals by id (node-pty), venv PATH
     shell.ts                per-platform shell selection (existence-checked)
 preload/preload.ts        typed contextBridge API (window.api.*)
 shared/
@@ -111,14 +114,21 @@ src/                      React renderer
   App.tsx                   state hub: open files, tabs, run, layout
   components/
     Toolbar.tsx             New/Open/Save/Run/Stop
-    CodeEditor.tsx          raw Monaco, one model per file, go-to-def, shortcuts
+    CodeEditor.tsx          raw Monaco, one model per file, suggestions, shortcuts
     Tabs.tsx                editor tabs (select/close/drag-reorder)
     FileTree.tsx            explorer tree + context menu + inline rename
     OutputPane.tsx          stdout/stderr + status + exit code
-    TerminalPane.tsx        xterm.js wired to the PTY
+    terminal/
+      TerminalDock.tsx      multi-terminal sessions (add/close/switch)
+      TerminalView.tsx      one xterm.js view bound to one PTY id
     BootstrapModal.tsx      first-run setup progress UI
-  python-definitions.ts     Monaco definition provider (same-file heuristic)
+  editor/
+    python-language.ts      Monaco definition + completion providers
+    python-symbols.ts       same-file symbol scan (defs/classes/vars)
   monaco-setup.ts           Monaco worker env (bundled, offline/CSP-safe)
+
+  Leftover empty stubs (env can't delete; remove manually):
+  components/EditorPane.tsx, components/TerminalPane.tsx, python-definitions.ts
 scripts/
   fetch-python.mjs          download the bundled runtime (uv manifest + pins)
   fetch-uv.mjs              optional: download the uv binary
