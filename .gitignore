@@ -1,0 +1,16 @@
+.DS_Store
+node_modules/
+dist/
+dist-electron/
+release/
+*.log
+
+# Bundled binaries are fetched at build time, not committed
+resources/python/*
+!resources/python/.gitkeep
+resources/bin/*
+!resources/bin/.gitkeep
+
+# Vendored wheels: keep the folder, ignore the (potentially large) wheels.
+# Commit wheels deliberately if you want an air-gapped repo.
+resources/vendor/*.whl

@@ -1,0 +1,43 @@
+# Packaging is Milestone 6 and intentionally NOT exercised yet.
+# This config is wired so `npm run dist` works once you are ready, and so the
+# bundled runtime + vendored wheels ship as unpacked resources.
+appId: com.datamaker.localrunner
+productName: Datamaker Local Runner
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - dist-electron/**
+  - "!**/*.map"
+# Native modules (node-pty) must stay unpacked so the .node binary is loadable.
+asarUnpack:
+  - "**/node_modules/node-pty/**"
+# Ship the self-contained Python runtime, vendored wheels, and uv binary.
+# Each maps resources/<x> -> <resourcesPath>/<x> in the installed app.
+extraResources:
+  - from: resources/python
+    to: python
+    filter: ["**/*"]
+  - from: resources/vendor
+    to: vendor
+    filter: ["**/*"]
+  - from: resources/bin
+    to: bin
+    filter: ["**/*"]
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  category: public.app-category.developer-tools
+linux:
+  target:
+    - AppImage
